@@ -1,0 +1,125 @@
+
+
+local Players = game:GetService("Players")
+local LP = Players.LocalPlayer
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local CoreGui = game:GetService("CoreGui")
+local HttpService = game:GetService("HttpService")
+
+local Config = {
+    ToggleKey = Enum.KeyCode.RightControl,
+    Accent = Color3.fromRGB(255, 30, 30),
+    SaveFile = "FusePosSave.txt"
+}
+
+local State = {
+    Desync = false,
+    Speed = false
+}
+
+-- Cleanup old versions
+for _, v in pairs(CoreGui:GetChildren()) do if v.Name == "FuseV36" then v:Destroy() end end
+
+-- UI Construction
+local ScreenGui = Instance.new("ScreenGui", CoreGui); ScreenGui.Name = "FuseV36"
+local Main = Instance.new("Frame", ScreenGui)
+Main.Size = UDim2.new(0, 300, 0, 450); Main.Position = UDim2.new(0.5, -150, 0.5, -225)
+Main.BackgroundColor3 = Color3.fromRGB(10, 10, 10); Main.BorderSizePixel = 0
+Instance.new("UICorner", Main); Instance.new("UIStroke", Main).Color = Config.Accent
+
+local OpenIcon = Instance.new("TextButton", ScreenGui)
+OpenIcon.Size = UDim2.new(0, 50, 0, 50); OpenIcon.Position = UDim2.new(1, -60, 0.5, -25)
+OpenIcon.BackgroundColor3 = Color3.fromRGB(15, 15, 15); OpenIcon.Text = "F"; OpenIcon.TextColor3 = Config.Accent
+OpenIcon.Font = Enum.Font.Code; OpenIcon.TextSize = 25; Instance.new("UICorner", OpenIcon).CornerRadius = UDim.new(1, 0)
+Instance.new("UIStroke", OpenIcon).Color = Config.Accent
+OpenIcon.MouseButton1Click:Connect(function() Main.Visible = not Main.Visible end)
+
+local List = Instance.new("Frame", Main)
+List.Size = UDim2.new(1, -20, 1, -60); List.Position = UDim2.new(0, 10, 0, 50); List.BackgroundTransparency = 1
+Instance.new("UIListLayout", List).Padding = UDim.new(0, 8)
+
+local function CreateButton(name, callback, color)
+    local btn = Instance.new("TextButton", List)
+    btn.Size = UDim2.new(1, 0, 0, 40); btn.BackgroundColor3 = color or Color3.fromRGB(20, 20, 20)
+    btn.Text = name; btn.TextColor3 = Color3.fromRGB(255, 255, 255); btn.Font = Enum.Font.SourceSansBold
+    btn.TextSize = 14; Instance.new("UICorner", btn)
+    btn.MouseButton1Click:Connect(callback)
+end
+
+
+local function GetSavedPos()
+    if isfile(Config.SaveFile) then
+        local success, data = pcall(function() return HttpService:JSONDecode(readfile(Config.SaveFile)) end)
+        if success then return CFrame.new(data[1], data[2], data[3]) end
+    end
+    return nil
+end
+
+local function SavePos()
+    if LP.Character and LP.Character:FindFirstChild("HumanoidRootPart") then
+        local pos = LP.Character.HumanoidRootPart.CFrame
+        writefile(Config.SaveFile, HttpService:JSONEncode({pos.X, pos.Y, pos.Z}))
+        print("FUSE: Position Saved.")
+    end
+end
+
+
+local function SetDesync(bool)
+    State.Desync = bool
+    
+    -- NextGen Replicator Flag Integration
+    pcall(function() 
+        setfflag("NextGenReplicatorEnabledWrite4", bool and "true" or "false")
+    end)
+    
+    if LP.Character and LP.Character:FindFirstChild("HumanoidRootPart") then
+        local HRP = LP.Character.HumanoidRootPart
+        if not bool then
+            -- Forced Physics Reset to stay at current position
+            local currentPos = HRP.CFrame
+            HRP.Velocity = Vector3.new(0,0,0)
+            HRP.RotVelocity = Vector3.new(0,0,0)
+            task.wait(0.05)
+            HRP.CFrame = currentPos
+        end
+    end
+end
+
+RunService.Stepped:Connect(function()
+    if LP.Character and LP.Character:FindFirstChild("Humanoid") then
+        LP.Character.Humanoid.WalkSpeed = State.Speed and 26 or 16
+        if State.Desync and LP.Character:FindFirstChild("HumanoidRootPart") then
+            -- Y-Axis Velocity Spoof for anti-stuck movement
+            LP.Character.HumanoidRootPart.Velocity = Vector3.new(LP.Character.HumanoidRootPart.Velocity.X, -31, LP.Character.HumanoidRootPart.Velocity.Z)
+        end
+    end
+end)
+
+CreateButton("[ TOGGLE ] SPEED 26", function() State.Speed = not State.Speed end)
+
+CreateButton("ACTIVATE DESYNC", function() SetDesync(true) end, Color3.fromRGB(20, 50, 20))
+
+CreateButton("DISABLE DESYNC (STAY)", function() SetDesync(false) end, Color3.fromRGB(60, 20, 20))
+
+CreateButton("SAVE POSITION", function() SavePos() end, Color3.fromRGB(30, 30, 60))
+
+CreateButton("SPAWN AT SAVED (SYNC GHOST)", function()
+    local pos = GetSavedPos()
+    if pos and LP.Character and LP.Character:FindFirstChild("HumanoidRootPart") then
+        SetDesync(false) -- Ensure ghost and client move together
+        LP.Character.HumanoidRootPart.CFrame = pos
+        task.wait(0.1)
+        print("FUSE: Ghost & Client Synced at Saved.")
+    end
+end, Color3.fromRGB(80, 50, 10))
+
+CreateButton("QUICK REFRESH", function()
+    local old = LP.Character.HumanoidRootPart.CFrame
+    LP.Character:BreakJoints()
+    LP.CharacterAdded:Wait(); task.wait(0.2); LP.Character.HumanoidRootPart.CFrame = old
+end)
+
+UserInputService.InputBegan:Connect(function(input, gpe)
+    if not gpe and input.KeyCode == Config.ToggleKey then Main.Visible = not Main.Visible end
+end)
